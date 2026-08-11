@@ -1,0 +1,12 @@
+{
+  "name": "tank-duel",
+  "version": "1.0.0",
+  "description": "双人联网坦克对战（建房/加入 + WebSocket 实时同步）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.21.3"
+  }
+}

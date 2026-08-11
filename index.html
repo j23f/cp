@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>双人坦克对战</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: #0d1117; color: #e6edf3;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    overflow: hidden; touch-action: none; user-select: none;
+  }
+  #game {
+    position: relative;
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #field {
+    background: #161b22;
+    border: 2px solid #30363d;
+    border-radius: 6px;
+    touch-action: none;
+    box-shadow: 0 0 40px rgba(0,0,0,0.6);
+  }
+  /* ---- 控制区 ---- */
+  .ctrl { position: absolute; bottom: 22px; z-index: 10; }
+  #joyWrap { left: 18px; width: 130px; height: 130px; }
+  #joyBase {
+    position: absolute; inset: 0;
+    background: rgba(255,255,255,0.06);
+    border: 2px solid rgba(255,255,255,0.18);
+    border-radius: 50%;
+    touch-action: none;
+  }
+  #joyKnob {
+    position: absolute; left: 50%; top: 50%;
+    width: 56px; height: 56px; margin: -28px 0 0 -28px;
+    background: radial-gradient(circle at 35% 35%, #58a6ff, #1f6feb);
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    transition: transform 0.04s linear;
+  }
+  #btnWrap { right: 18px; display: flex; align-items: flex-end; gap: 14px; }
+  .pbtn {
+    width: 74px; height: 74px; border-radius: 50%;
+    background: rgba(255,255,255,0.08);
+    border: 2px solid rgba(255,255,255,0.2);
+    color: #e6edf3; font-size: 30px; font-weight: bold;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: none;
+  }
+  .pbtn:active { background: rgba(255,255,255,0.22); }
+  #fireBtn {
+    width: 92px; height: 92px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #ff7b72, #cf222e);
+    border: 2px solid rgba(255,255,255,0.25);
+    font-size: 22px;
+  }
+  #fireBtn:active { background: radial-gradient(circle at 35% 35%, #ff9b94, #e8413f); }
+  /* ---- 覆盖层 ---- */
+  .overlay {
+    position: absolute; inset: 0; z-index: 20;
+    background: rgba(13,17,23,0.94);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 24px;
+  }
+  .overlay h1 { font-size: 28px; margin: 0 0 12px; }
+  .overlay p { font-size: 15px; line-height: 1.7; color: #9da7b3; max-width: 460px; }
+  .overlay .big { font-size: 38px; margin: 8px 0 18px; }
+  .startBtn {
+    margin-top: 14px; padding: 13px 38px; font-size: 19px; font-weight: bold;
+    color: #fff; background: linear-gradient(135deg,#1f6feb,#388bfd);
+    border: none; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(31,111,235,0.4);
+  }
+  .startBtn:active { transform: scale(0.96); }
+  .startBtn:disabled { opacity: 0.45; box-shadow: none; cursor: not-allowed; }
+  .startBtn.ghost { background: linear-gradient(135deg,#30363d,#484f58); box-shadow: none; }
+  .roomInput {
+    margin-top: 10px; padding: 11px 14px; font-size: 20px; letter-spacing: 4px;
+    text-align: center; text-transform: uppercase; width: 180px;
+    border-radius: 10px; border: 2px solid #30363d; background: #0d1117; color: #e6edf3;
+  }
+  .roomCode {
+    font-size: 46px; font-weight: bold; letter-spacing: 8px; color: #58a6ff;
+    margin: 10px 0; padding: 10px 22px; border: 2px dashed #388bfd; border-radius: 14px;
+  }
+  .hidden { display: none !important; }
+  .tag { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; margin:2px;}
+  .tag.b{background:#1f6feb33;color:#79c0ff;}
+  .tag.r{background:#cf222e33;color:#ff9b94;}
+  #statusText { margin-top: 14px; font-size: 14px; color: #f0c674; min-height: 20px; }
+  .row { display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="field"></canvas>
+
+  <!-- 摇杆（移动） -->
+  <div id="joyWrap" class="ctrl">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+  </div>
+
+  <!-- 发射键 -->
+  <div id="btnWrap" class="ctrl">
+    <div class="pbtn" id="fireBtn">发射</div>
+  </div>
+
+  <!-- 开始界面：创建 / 加入 -->
+  <div id="startScreen" class="overlay">
+    <h1>🚗 双人坦克对战</h1>
+    <p>
+      两名真人各用一部手机（或电脑）联网对战，先把对方撞中 <b>5 次</b> 的一方获胜。<br>
+      小车在方形场地内活动，<b>围墙与障碍</b>挡住去路，子弹撞墙最多反弹 <b>3 次</b>后消失。<br><br>
+      <span class="tag b">蓝色 = 建房者(玩家1)</span> <span class="tag r">红色 = 加入者(玩家2)</span><br>
+      <b>左侧摇杆</b>：上=向上 / 下=向下 / 左=向左 / 右=向右；<b>发射键</b> 开火<br>
+      电脑端也可用 <b>W/A/S/D 或 方向键</b> 移动、<b>空格</b> 发射
+    </p>
+    <div class="row">
+      <button class="startBtn" id="createBtn">创建房间</button>
+    </div>
+    <div class="row">
+      <input class="roomInput" id="roomInput" maxlength="4" placeholder="房间号" />
+      <button class="startBtn ghost" id="joinBtn">加入</button>
+    </div>
+    <div id="statusText">正在连接服务器…</div>
+  </div>
+
+  <!-- 等待界面（建房者等待对手） -->
+  <div id="waitScreen" class="overlay hidden">
+    <h1>房间已创建</h1>
+    <p>把下面这个房间号告诉对手，让 TA 在另一台设备上输入加入：</p>
+    <div class="roomCode" id="roomCode">----</div>
+    <p id="waitHint">等待对手加入…</p>
+  </div>
+
+  <!-- 结束界面 -->
+  <div id="overScreen" class="overlay hidden">
+    <h1>游戏结束</h1>
+    <div class="big" id="winText">—</div>
+    <button class="startBtn" id="restartBtn">再来一局</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+(function(){
+  // ---------- 常量 ----------
+  const LOGICAL = 800;          // 逻辑场地尺寸（正方形）
+  const CAR_R = 16;             // 小车碰撞半径
+  const BALL_R = 7;             // 子弹半径
+  const BALL_SPEED = 360;       // 子弹速度
+  const MAX_SPEED = 190;        // 小车前进最大速度
+  const ACCEL = 700;            // 加速度
+  const STEER_RATE = 4.0;       // 车头转向角速度
+  const FIRE_COOLDOWN = 2.0;    // 发射冷却（每次攻击后 2s CD）
+  const MAX_BALLS_PER = 6;      // 每方同屏子弹上限
+  const START_LIVES = 5;        // 被击中次数
+
+  // 障碍地形（归一化坐标 0~1）
+  const OBST_N = [
+    [0.20, 0.20, 0.11, 0.11],
+    [0.69, 0.69, 0.11, 0.11],
+    [0.20, 0.69, 0.11, 0.11],
+    [0.69, 0.20, 0.11, 0.11],
+    [0.46, 0.18, 0.08, 0.20],
+    [0.46, 0.62, 0.08, 0.20],
+    [0.18, 0.46, 0.20, 0.08],
+    [0.62, 0.46, 0.20, 0.08],
+    [0.33, 0.33, 0.07, 0.13],
+    [0.60, 0.54, 0.07, 0.13],
+    [0.38, 0.62, 0.13, 0.07],
+    [0.49, 0.34, 0.07, 0.07]
+  ];
+  // 出生候选点（归一化）：四角 + 四边中点
+  const CAND_N = [
+    [0.08,0.08],[0.92,0.08],[0.08,0.92],[0.92,0.92],
+    [0.5,0.06],[0.5,0.94],[0.06,0.5],[0.94,0.5]
+  ];
+
+  // ---------- 画布 ----------
+  const canvas = document.getElementById('field');
+  const ctx = canvas.getContext('2d');
+  const bgCanvas = document.createElement('canvas');
+  const bgCtx = bgCanvas.getContext('2d');
+  function resize(){
+    const size = Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.98);
+    canvas.style.width = size + 'px';
+    canvas.style.height = size + 'px';
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = LOGICAL * dpr;
+    canvas.height = LOGICAL * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bgCanvas.width = LOGICAL * dpr;
+    bgCanvas.height = LOGICAL * dpr;
+    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildStaticScene();
+  }
+  window.addEventListener('resize', resize);
+
+  // ---------- 工具函数 ----------
+  const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+  function angleDiff(a,b){ let d=b-a; while(d>Math.PI)d-=2*Math.PI; while(d<-Math.PI)d+=2*Math.PI; return d; }
+  function roundRect(c,x,y,w,h,r){
+    c.beginPath();
+    c.moveTo(x+r,y);
+    c.arcTo(x+w,y,x+w,y+h,r);
+    c.arcTo(x+w,y+h,x,y+h,r);
+    c.arcTo(x,y+h,x,y,r);
+    c.arcTo(x,y,x+w,y,r);
+    c.closePath();
+  }
+
+  // ---------- 静态场景（只渲染一次） ----------
+  function buildStaticScene(){
+    const c = bgCtx;
+    const g = c.createLinearGradient(0,0,LOGICAL,LOGICAL);
+    g.addColorStop(0,'#0b1f3a'); g.addColorStop(0.5,'#0d1626'); g.addColorStop(1,'#1a1033');
+    c.fillStyle = g; c.fillRect(0,0,LOGICAL,LOGICAL);
+    const rg = c.createRadialGradient(LOGICAL/2,LOGICAL/2,30, LOGICAL/2,LOGICAL/2,LOGICAL*0.72);
+    rg.addColorStop(0,'rgba(80,150,255,0.14)'); rg.addColorStop(1,'rgba(0,0,0,0)');
+    c.fillStyle = rg; c.fillRect(0,0,LOGICAL,LOGICAL);
+    c.strokeStyle = 'rgba(120,170,255,0.06)';
+    c.lineWidth = 1;
+    for(let i=0;i<=LOGICAL;i+=40){
+      c.beginPath(); c.moveTo(i,0); c.lineTo(i,LOGICAL); c.stroke();
+      c.beginPath(); c.moveTo(0,i); c.lineTo(LOGICAL,i); c.stroke();
+    }
+    c.save();
+    c.shadowColor = '#36e0ff'; c.shadowBlur = 16;
+    c.strokeStyle = '#2bd4ff'; c.lineWidth = 6;
+    c.strokeRect(3,3,LOGICAL-6,LOGICAL-6);
+    c.restore();
+    for(const o of OBST){
+      const og = c.createLinearGradient(o.x,o.y,o.x,o.y+o.h);
+      og.addColorStop(0,'#1f7a72'); og.addColorStop(1,'#123a44');
+      c.save();
+      c.shadowColor = 'rgba(0,0,0,0.45)'; c.shadowBlur = 10;
+      c.fillStyle = og;
+      roundRect(c, o.x,o.y,o.w,o.h,8); c.fill();
+      c.restore();
+      c.strokeStyle = '#3fe0cf'; c.lineWidth = 2; c.stroke();
+    }
+  }
+  function shade(hex, amt){
+    const n = parseInt(hex.slice(1), 16);
+    let r = (n>>16)+amt, g = ((n>>8)&255)+amt, b = (n&255)+amt;
+    r = clamp(r,0,255); g = clamp(g,0,255); b = clamp(b,0,255);
+    return `rgb(${r|0},${g|0},${b|0})`;
+  }
+
+  // ---------- 障碍（像素） ----------
+  const OBST = OBST_N.map(o=>({x:o[0]*LOGICAL, y:o[1]*LOGICAL, w:o[2]*LOGICAL, h:o[3]*LOGICAL}));
+
+  function pickSpawns(){
+    const pts = CAND_N.map(c=>[c[0]*LOGICAL, c[1]*LOGICAL]).filter(p=>{
+      for(const o of OBST){
+        if(p[0]>o.x-22 && p[0]<o.x+o.w+22 && p[1]>o.y-22 && p[1]<o.y+o.h+22) return false;
+      }
+      return true;
+    });
+    let best=[null,null], bestD=-1;
+    for(let i=0;i<pts.length;i++) for(let j=i+1;j<pts.length;j++){
+      const d = Math.hypot(pts[i][0]-pts[j][0], pts[i][1]-pts[j][1]);
+      if(d>bestD){ bestD=d; best=[pts[i],pts[j]]; }
+    }
+    return best;
+  }
+
+  // ---------- 游戏状态 ----------
+  let state = 'menu';            // menu | wait | playing | over
+  let role = null;               // 'host' | 'guest'
+  let cars = {};
+  let balls = [];
+  let last = 0;
+  let guestInput = { dirX:0, dirY:0, fire:false };
+  let myInput = { dirX:0, dirY:0, fire:false };
+  const spawns = pickSpawns();
+
+  function makeCar(id, x, y, color){
+    return {
+      id, x, y, angle: Math.atan2(LOGICAL/2 - y, LOGICAL/2 - x),
+      vx: 0, vy: 0, lives: START_LIVES, color,
+      fireTimer: 0, steerRate: STEER_RATE,
+      input: { dirX:0, dirY:0 }
+    };
+  }
+
+  function initGame(){
+    cars.p1 = makeCar('p1', spawns[0][0], spawns[0][1], '#388bfd');
+    cars.p2 = makeCar('p2', spawns[1][0], spawns[1][1], '#f85149');
+    balls = [];
+  }
+
+  // ---------- 输入 ----------
+  const keys = { fwd:false, back:false, left:false, right:false, fire:false };
+  const joy = { active:false, angle:0, vx:0, vy:0 };
+
+  window.addEventListener('keydown', e=>{
+    if(state!=='playing') return;
+    const k=e.key.toLowerCase();
+    if(k==='w'||k==='arrowup') keys.fwd=true;
+    else if(k==='s'||k==='arrowdown') keys.back=true;
+    else if(k==='a'||k==='arrowleft') keys.left=true;
+    else if(k==='d'||k==='arrowright') keys.right=true;
+    else if(k===' '){ keys.fire=true; e.preventDefault(); }
+  });
+  window.addEventListener('keyup', e=>{
+    const k=e.key.toLowerCase();
+    if(k==='w'||k==='arrowup') keys.fwd=false;
+    else if(k==='s'||k==='arrowdown') keys.back=false;
+    else if(k==='a'||k==='arrowleft') keys.left=false;
+    else if(k==='d'||k==='arrowright') keys.right=false;
+    else if(k===' ') keys.fire=false;
+  });
+
+  const joyBase = document.getElementById('joyBase');
+  const joyKnob = document.getElementById('joyKnob');
+  function updateJoy(e){
+    const r = joyBase.getBoundingClientRect();
+    const cx = r.left + r.width/2, cy = r.top + r.height/2;
+    let dx = e.clientX - cx, dy = e.clientY - cy;
+    const max = r.width/2;
+    const dist = Math.hypot(dx,dy);
+    if(dist>max){ dx*=max/dist; dy*=max/dist; }
+    joyKnob.style.transform = `translate(${dx}px,${dy}px)`;
+    joy.angle = Math.atan2(dy,dx);
+    joy.vx = dx/max;
+    joy.vy = dy/max;
+    joy.active = dist > 12;
+  }
+  function resetJoy(){ joy.active=false; joyKnob.style.transform='translate(0,0)'; }
+  joyBase.addEventListener('pointerdown', e=>{ e.preventDefault(); joyBase.setPointerCapture(e.pointerId); updateJoy(e); });
+  joyBase.addEventListener('pointermove', e=>{ if(e.buttons||e.pointerId!==undefined) updateJoy(e); });
+  joyBase.addEventListener('pointerup', resetJoy);
+  joyBase.addEventListener('pointercancel', resetJoy);
+
+  function bindHold(el, on){
+    el.addEventListener('pointerdown', e=>{ e.preventDefault(); on(true); });
+    el.addEventListener('pointerup',   e=>{ on(false); });
+    el.addEventListener('pointerleave',e=>{ on(false); });
+    el.addEventListener('pointercancel',e=>{ on(false); });
+  }
+  bindHold(document.getElementById('fireBtn'), v=>{ keys.fire=v; });
+
+  // 采集本端输入（屏幕相对：上=上移/下=下移/左=左移/右=右移）
+  function collectLocalInput(){
+    let ix = 0, iy = 0;
+    if(keys.left)  ix -= 1;
+    if(keys.right) ix += 1;
+    if(keys.fwd)   iy -= 1;
+    if(keys.back)  iy += 1;
+    if(joy.active){
+      if(Math.abs(joy.vx) > 0.12) ix = joy.vx;
+      if(Math.abs(joy.vy) > 0.12) iy = joy.vy;
+    }
+    return { dirX: ix, dirY: iy, fire: keys.fire };
+  }
+  function applyCarInput(car, inp){
+    car.input.dirX = inp.dirX;
+    car.input.dirY = inp.dirY;
+    if(inp.fire) tryFire(car);
+  }
+
+  // ---------- 发射 ----------
+  function tryFire(car){
+    if(car.fireTimer > 0) return;
+    const count = balls.filter(b=>b.owner===car.id && b.alive).length;
+    if(count >= MAX_BALLS_PER) return;
+    const a = car.angle;
+    balls.push({
+      x: car.x + Math.cos(a)*(CAR_R+BALL_R+2),
+      y: car.y + Math.sin(a)*(CAR_R+BALL_R+2),
+      vx: Math.cos(a)*BALL_SPEED, vy: Math.sin(a)*BALL_SPEED,
+      bounces: 0, owner: car.id, alive: true
+    });
+    car.fireTimer = FIRE_COOLDOWN;
+  }
+
+  // ---------- 移动（屏幕相对） ----------
+  function applyInput(car, dt){
+    const inp = car.input;
+    const ix = inp.dirX, iy = inp.dirY;
+    const mag = Math.hypot(ix, iy);
+    let tvx = 0, tvy = 0;
+    if(mag > 0.001){
+      const s = Math.min(1, mag);
+      tvx = (ix/mag) * s * MAX_SPEED;
+      tvy = (iy/mag) * s * MAX_SPEED;
+    }
+    const a = ACCEL * dt;
+    car.vx += clamp(tvx - car.vx, -a, a);
+    car.vy += clamp(tvy - car.vy, -a, a);
+    car.x += car.vx * dt;
+    car.y += car.vy * dt;
+    const sp = Math.hypot(car.vx, car.vy);
+    if(sp > 8){
+      const targetAngle = Math.atan2(car.vy, car.vx);
+      const d = angleDiff(car.angle, targetAngle);
+      const step = car.steerRate * dt;
+      car.angle += clamp(d, -step, step);
+    }
+    resolveCarCollision(car);
+  }
+
+  function resolveCarCollision(car){
+    const r = CAR_R;
+    if(car.x < r){ car.x = r; if(car.vx<0) car.vx=0; }
+    if(car.x > LOGICAL-r){ car.x = LOGICAL-r; if(car.vx>0) car.vx=0; }
+    if(car.y < r){ car.y = r; if(car.vy<0) car.vy=0; }
+    if(car.y > LOGICAL-r){ car.y = LOGICAL-r; if(car.vy>0) car.vy=0; }
+    for(const o of OBST){
+      const cx = clamp(car.x, o.x, o.x+o.w);
+      const cy = clamp(car.y, o.y, o.y+o.h);
+      let dx = car.x-cx, dy = car.y-cy;
+      let d2 = dx*dx+dy*dy;
+      if(d2 < r*r){
+        let d = Math.sqrt(d2);
+        let nx, ny;
+        if(d2 === 0){
+          const left=car.x-o.x, right=o.x+o.w-car.x, top=car.y-o.y, bottom=o.y+o.h-car.y;
+          const m=Math.min(left,right,top,bottom);
+          if(m===left){nx=-1;ny=0;} else if(m===right){nx=1;ny=0;} else if(m===top){nx=0;ny=-1;} else {nx=0;ny=1;}
+          d=0;
+        } else { nx=dx/d; ny=dy/d; }
+        const pen = r - d;
+        car.x += nx*pen; car.y += ny*pen;
+        const vn = car.vx*nx + car.vy*ny;
+        if(vn < 0){
+          car.vx -= vn*nx; car.vy -= vn*ny;
+          car.vx *= 0.8; car.vy *= 0.8;
+        }
+      }
+    }
+  }
+
+  // 两车互撞：不能重叠
+  function resolveCarPairCollision(){
+    const a = cars.p1, b = cars.p2;
+    if(!a || !b) return;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy);
+    const minD = CAR_R * 2;
+    if(dist < minD && dist > 0.001){
+      const nx = dx/dist, ny = dy/dist;
+      const overlap = minD - dist;
+      a.x -= nx*overlap/2; a.y -= ny*overlap/2;
+      b.x += nx*overlap/2; b.y += ny*overlap/2;
+      const rvx = b.vx - a.vx, rvy = b.vy - a.vy;
+      const vn = rvx*nx + rvy*ny;
+      if(vn < 0){
+        const imp = vn * 0.5;
+        a.vx += imp*nx; a.vy += imp*ny;
+        b.vx -= imp*nx; b.vy -= imp*ny;
+      }
+    }
+  }
+
+  // ---------- 子弹 ----------
+  function updateBalls(dt){
+    for(const b of balls){
+      if(!b.alive) continue;
+      b.x += b.vx*dt; b.y += b.vy*dt;
+      let hit=false;
+      if(b.x<BALL_R){ b.x=BALL_R; b.vx=-b.vx; hit=true; }
+      else if(b.x>LOGICAL-BALL_R){ b.x=LOGICAL-BALL_R; b.vx=-b.vx; hit=true; }
+      if(b.y<BALL_R){ b.y=BALL_R; b.vy=-b.vy; hit=true; }
+      else if(b.y>LOGICAL-BALL_R){ b.y=LOGICAL-BALL_R; b.vy=-b.vy; hit=true; }
+      if(hit){ b.bounces++; if(b.bounces>3){ b.alive=false; continue; } }
+      for(const o of OBST){
+        const cx = clamp(b.x, o.x, o.x+o.w);
+        const cy = clamp(b.y, o.y, o.y+o.h);
+        let dx=b.x-cx, dy=b.y-cy; let d2=dx*dx+dy*dy;
+        if(d2 < BALL_R*BALL_R){
+          let d=Math.sqrt(d2)||0.0001;
+          let nx, ny;
+          if(d2===0){ nx=0; ny=-1; } else { nx=dx/d; ny=dy/d; }
+          const pen = BALL_R - d;
+          b.x += nx*pen; b.y += ny*pen;
+          const vdot = b.vx*nx + b.vy*ny;
+          b.vx -= 2*vdot*nx; b.vy -= 2*vdot*ny;
+          b.bounces++;
+          if(b.bounces>3) b.alive=false;
+          break;
+        }
+      }
+      if(!b.alive) continue;
+      for(const id of ['p1','p2']){
+        if(id === b.owner) continue;
+        const c = cars[id];
+        const dx=b.x-c.x, dy=b.y-c.y;
+        const rr = BALL_R+CAR_R;
+        if(dx*dx+dy*dy < rr*rr){
+          c.lives--;
+          b.alive=false;
+          if(c.lives <= 0) gameOver(id);
+          break;
+        }
+      }
+    }
+    balls = balls.filter(b=>b.alive);
+  }
+
+  // ---------- 绘制 ----------
+  function draw(){
+    ctx.drawImage(bgCanvas, 0, 0, LOGICAL, LOGICAL);
+    for(const b of balls){
+      ctx.beginPath(); ctx.arc(b.x,b.y,BALL_R,0,Math.PI*2);
+      ctx.fillStyle = b.owner==='p1' ? '#9ee0ff' : '#ffb3a6';
+      ctx.fill();
+    }
+    drawCar(cars.p1);
+    drawCar(cars.p2);
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = '#79c0ff';
+    ctx.fillText('蓝 ' + '❤'.repeat(Math.max(0,cars.p1.lives)), 14, 12);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ff9b94';
+    ctx.fillText('红 ' + '❤'.repeat(Math.max(0,cars.p2.lives)), LOGICAL-14, 12);
+    ctx.textAlign = 'left';
+  }
+
+  function drawCar(c){
+    if(!c) return;
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.angle);
+    ctx.shadowColor = c.color; ctx.shadowBlur = 8;
+    const bg = ctx.createLinearGradient(-CAR_R,0,CAR_R,0);
+    bg.addColorStop(0, shade(c.color,-45)); bg.addColorStop(1, c.color);
+    ctx.fillStyle = bg;
+    roundRect(ctx, -CAR_R, -CAR_R*0.72, CAR_R*2, CAR_R*1.44, 6); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#0d1117';
+    roundRect(ctx, CAR_R-2, -3.5, CAR_R+12, 7, 3); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(CAR_R+10, 0); ctx.lineTo(CAR_R-2, -6); ctx.lineTo(CAR_R-2, 6);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fill();
+    ctx.restore();
+  }
+
+  // ---------- 状态同步（序列化/反序列化） ----------
+  function serializeCar(c){
+    return { id:c.id, x:c.x, y:c.y, angle:c.angle, vx:c.vx, vy:c.vy, lives:c.lives, fireTimer:c.fireTimer, color:c.color };
+  }
+  function serializeBalls(){ return balls.map(b=>({ x:b.x, y:b.y, vx:b.vx, vy:b.vy, bounces:b.bounces, owner:b.owner })); }
+  function applyRemoteState(m){
+    if(m.cars && m.cars.p1) cars.p1 = m.cars.p1;
+    if(m.cars && m.cars.p2) cars.p2 = m.cars.p2;
+    balls = (m.balls || []).map(b=>({ ...b, alive:true }));
+  }
+
+  // ---------- WebSocket ----------
+  let ws = null;
+  const wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
+  const startScreen = document.getElementById('startScreen');
+  const waitScreen  = document.getElementById('waitScreen');
+  const overScreen  = document.getElementById('overScreen');
+  const winText     = document.getElementById('winText');
+  const statusText  = document.getElementById('statusText');
+  const createBtn   = document.getElementById('createBtn');
+  const joinBtn     = document.getElementById('joinBtn');
+  const roomInput   = document.getElementById('roomInput');
+  const roomCode    = document.getElementById('roomCode');
+  const restartBtn  = document.getElementById('restartBtn');
+  const waitHint    = document.getElementById('waitHint');
+
+  function setStatus(t){ statusText.textContent = t; }
+
+  function connectWS(){
+    try { ws = new WebSocket(`${wsProto}://${location.host}/ws`); }
+    catch(e){ setStatus('无法连接服务器'); return; }
+    ws.onopen = ()=>{
+      createBtn.disabled = false;
+      joinBtn.disabled = false;
+      setStatus('已连接，可创建或加入房间');
+    };
+    ws.onclose = ()=>{
+      createBtn.disabled = true;
+      joinBtn.disabled = true;
+      if(state === 'playing' || state === 'wait'){
+        setStatus('与服务器断开，请刷新页面重试');
+      } else {
+        setStatus('连接断开，请刷新页面');
+      }
+    };
+    ws.onmessage = (ev)=>{
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      switch(m.t){
+        case 'created':
+          roomCode.textContent = m.room;
+          state = 'wait';
+          startScreen.classList.add('hidden');
+          waitScreen.classList.remove('hidden');
+          break;
+        case 'joined':
+          // 从机已加入，等待主机广播第一个状态
+          initGame();
+          state = 'playing';
+          startScreen.classList.add('hidden');
+          waitScreen.classList.add('hidden');
+          overScreen.classList.add('hidden');
+          setStatus('');
+          break;
+        case 'peer_joined':
+          // 主机：对手已加入，开始游戏
+          initGame();
+          state = 'playing';
+          startScreen.classList.add('hidden');
+          waitScreen.classList.add('hidden');
+          overScreen.classList.add('hidden');
+          setStatus('');
+          break;
+        case 'ginput':
+          guestInput = { dirX:m.dirX, dirY:m.dirY, fire:m.fire };
+          break;
+        case 'state':
+          if(state === 'playing') applyRemoteState(m);
+          break;
+        case 'over':
+          if(state === 'playing') doGameOver(m.winner, false);
+          break;
+        case 'restart':
+          doRestart(false);
+          break;
+        case 'req_restart':
+          if(role === 'host') doRestart(true);  // 主机收到从机请求 -> 重开并广播
+          break;
+        case 'peer_left':
+          if(state === 'playing' || state === 'over'){
+            state = 'over';
+            winText.textContent = '对手已离开';
+            winText.style.color = '#9da7b3';
+            restartBtn.classList.add('hidden');
+            overScreen.classList.remove('hidden');
+          }
+          break;
+        case 'err':
+          setStatus('错误：' + m.msg);
+          break;
+      }
+    };
+  }
+
+  // ---------- 流程 ----------
+  function gameOver(winnerId){
+    // 仅主机调用（物理在此运行）
+    state = 'over';
+    doGameOver(winnerId, true);
+    if(ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'over', winner: winnerId }));
+  }
+  function doGameOver(winnerId, isHost){
+    const iWon = (role==='host' && winnerId==='p1') || (role==='guest' && winnerId==='p2');
+    winText.textContent = iWon ? '🎉 你获胜！' : '💥 对手获胜';
+    winText.style.color = iWon ? '#79c0ff' : '#ff9b94';
+    restartBtn.classList.remove('hidden');
+    overScreen.classList.remove('hidden');
+  }
+  function doRestart(isHost){
+    initGame();
+    state = 'playing';
+    overScreen.classList.add('hidden');
+    if(isHost && ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'restart' }));
+  }
+
+  createBtn.addEventListener('click', ()=>{
+    if(!ws || ws.readyState !== 1){ setStatus('未连接服务器'); return; }
+    ws.send(JSON.stringify({ t:'create' }));
+    createBtn.disabled = true; joinBtn.disabled = true;
+  });
+  joinBtn.addEventListener('click', ()=>{
+    if(!ws || ws.readyState !== 1){ setStatus('未连接服务器'); return; }
+    const room = roomInput.value.trim().toUpperCase();
+    if(room.length !== 4){ setStatus('请输入 4 位房间号'); return; }
+    ws.send(JSON.stringify({ t:'join', room }));
+    createBtn.disabled = true; joinBtn.disabled = true;
+  });
+  roomInput.addEventListener('input', ()=>{ roomInput.value = roomInput.value.toUpperCase(); });
+  restartBtn.addEventListener('click', ()=>{
+    if(role === 'host') doRestart(true);
+    else if(ws && ws.readyState === 1) ws.send(JSON.stringify({ t:'req_restart' }));
+  });
+
+  // ---------- 主循环 ----------
+  function loop(t){
+    const dt = Math.min(0.033, (t - last)/1000 || 0);
+    last = t;
+    if(state === 'playing'){
+      if(role === 'host'){
+        myInput = collectLocalInput();
+        applyCarInput(cars.p1, myInput);
+        applyCarInput(cars.p2, guestInput);
+        applyInput(cars.p1, dt);
+        applyInput(cars.p2, dt);
+        resolveCarPairCollision();
+        updateBalls(dt);
+        cars.p1.fireTimer = Math.max(0, cars.p1.fireTimer - dt);
+        cars.p2.fireTimer = Math.max(0, cars.p2.fireTimer - dt);
+        // 广播状态给从机
+        if(ws && ws.readyState === 1){
+          ws.send(JSON.stringify({
+            t:'state',
+            cars: { p1: serializeCar(cars.p1), p2: serializeCar(cars.p2) },
+            balls: serializeBalls()
+          }));
+        }
+      } else if(role === 'guest'){
+        myInput = collectLocalInput();
+        if(ws && ws.readyState === 1){
+          ws.send(JSON.stringify({ t:'ginput', dirX: myInput.dirX, dirY: myInput.dirY, fire: myInput.fire }));
+        }
+      }
+    }
+    if(state === 'playing' || state === 'over') draw();
+    requestAnimationFrame(loop);
+  }
+
+  // 初始化
+  resize();
+  initGame();        // 占位，便于开始界面渲染场地
+  createBtn.disabled = true;
+  joinBtn.disabled = true;
+  connectWS();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
